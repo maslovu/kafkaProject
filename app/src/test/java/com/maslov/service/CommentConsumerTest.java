@@ -19,20 +19,16 @@ import java.util.concurrent.CompletableFuture;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
+import org.springframework.kafka.support.SendResult;
 
 @ExtendWith(MockitoExtension.class)
 class CommentConsumerTest {
 
     @Mock
-    private ExternalApiSender sender;
+    private CommentSender sender;
 
     @Mock
     private Counter dlqMessagesCounter;
@@ -43,7 +39,6 @@ class CommentConsumerTest {
     @Spy
     private Acknowledgment ack;
 
-    @InjectMocks
     private CommentConsumerService kafkaListener;
 
     private CommentEvent validEvent1;
@@ -58,6 +53,8 @@ class CommentConsumerTest {
         validEvent2 = new CommentEvent();
         validEvent2.setBookId(2L);
         validEvent2.setComment("Second comment");
+
+        kafkaListener = new CommentConsumerService(sender, kafkaTemplate, 20);
     }
 
     @Test
@@ -74,8 +71,8 @@ class CommentConsumerTest {
             kafkaListener.listen(record, ack);
         }
 
-        // Assert
-        verify(sender, times(1)).send(argThat(list -> list.size() == 50));
+        // Assert — асинхронно, нужен timeout
+        verify(sender, timeout(5000).times(1)).send(argThat(list -> list.size() == 50));
         verify(dlqMessagesCounter, never()).increment();
         verify(kafkaTemplate, never()).send(anyString(), any(), any());
     }
@@ -112,7 +109,7 @@ class CommentConsumerTest {
         kafkaListener.flushBufferScheduled();
 
         // Assert
-        verify(sender, times(1)).send(argThat(list -> list.size() == 2));
+        verify(sender, timeout(5000).times(1)).send(argThat(list -> list.size() == 2));
     }
 
     @Test
@@ -127,15 +124,19 @@ class CommentConsumerTest {
         failedFuture.completeExceptionally(new RuntimeException("External API is dead"));
         doReturn(failedFuture).when(sender).send(anyList());
 
-        // Мокаем отправку в DLT
-        doReturn(CompletableFuture.completedFuture(null)).when(kafkaTemplate).send(any(ProducerRecord.class));
+        // Мокаем отправку в DLT — возвращаем SendResult, иначе if (result != null) → false
+        doAnswer(invocation -> {
+            ProducerRecord<?, ?> pr = invocation.getArgument(0);
+            return CompletableFuture.completedFuture(
+                    new SendResult<>(pr, null));
+        }).when(kafkaTemplate).send(any(ProducerRecord.class));
 
         // Act
         kafkaListener.listen(record, ack);
         kafkaListener.flushBufferScheduled();
 
-        // Assert
-        verify(kafkaTemplate, times(1)).send(any(ProducerRecord.class));
-        verify(ack, times(1)).acknowledge();
+        // Assert — асинхронно, нужен timeout
+        verify(kafkaTemplate, timeout(5000).times(1)).send(any(ProducerRecord.class));
+        verify(ack, timeout(5000).times(1)).acknowledge();
     }
 }

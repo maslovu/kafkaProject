@@ -68,12 +68,6 @@ management:
       enabled: true
 
 resilience4j:
-  bulkhead:
-    instances:
-      commentApiBulkhead:
-        max-concurrent-calls: 20
-        max-wait-duration: 10ms
-
   circuitbreaker:
     circuitBreakerAspectOrder: 1
     instances:
