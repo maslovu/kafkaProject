@@ -1,6 +1,8 @@
 package com.maslov.service;
 
 import com.maslov.dto.CommentEvent;
+import com.maslov.exception.BulkheadExceededException;
+import com.maslov.exception.BulkheadInterruptedException;
 
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -82,33 +84,7 @@ public class CommentConsumerService {
         this.sendPermits = new Semaphore(Math.max(1, (int) (maxConcurrentSends * 0.8)));
     }
 
-    // ── 3. Исключения — три разных, не один RuntimeException. ──
-
-    /**
-     * Слишком много одновременных send. Тег: send.permits.exhausted.
-     */
-    static final class BulkheadExceededException extends RuntimeException {
-        BulkheadExceededException(String msg) {
-            super(msg);
-        }
-    }
-
-    /**
-     * Нас прервали (shutdown / cancel / таймаут выше). Тег: send.interrupted.
-     */
-    static final class BulkheadInterruptedException extends RuntimeException {
-        BulkheadInterruptedException(String msg, Throwable cause) {
-            super(msg, cause);
-        }
-    }
-
-    /**
-     * Сам send упал (бизнес-ошибка / @TimeLimiter). Тег: send.failed.
-     */
-    // — не своё исключение: CompletionException от sender.send. Не оборачивать —
-    // иначе сольётся с двумя выше в один тег.
-
-    // ── 4. Точка входа ──
+    // ── 3. Точка входа ──
     @KafkaListener(
             topics = "comments-topic",
             groupId = "comment-group-id",
