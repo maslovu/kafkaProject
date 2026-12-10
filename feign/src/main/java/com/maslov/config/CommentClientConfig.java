@@ -4,17 +4,24 @@ import feign.Client;
 import feign.Logger;
 import feign.codec.ErrorDecoder;
 import lombok.extern.slf4j.Slf4j;
+import okhttp3.ConnectionPool;
+import okhttp3.OkHttpClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
-import javax.net.ssl.SSLContext;
-import java.security.NoSuchAlgorithmException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 @Configuration
 @Slf4j
 public class CommentClientConfig {
+
+    private final HttpExecutorRejectedExecutionHandler rejectedExecutionHandler;
+
+    public CommentClientConfig(HttpExecutorRejectedExecutionHandler rejectedExecutionHandler) {
+        this.rejectedExecutionHandler = rejectedExecutionHandler;
+    }
 
     // 1. Логирование (для дебага в K8s)
     @Bean
@@ -55,12 +62,14 @@ public class CommentClientConfig {
     // 3. Таймауты (Критично для стабильности подов в K8s)
     @Bean
     public Client client() {
-        try {
-            SSLContext sslContext = SSLContext.getDefault();
-            return new Client.Default(sslContext.getSocketFactory(), null);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("Failed to initialize Feign client with default SSL context", e);
-        }
+        // Жёсткие таймауты: 1s connect, 2s read.
+        // ConnectionPool: 5 max idle, 5min keepalive — не утекают.
+        OkHttpClient okHttpClient = new OkHttpClient.Builder()
+                .connectTimeout(1, TimeUnit.SECONDS)
+                .readTimeout(2, TimeUnit.SECONDS)
+                .connectionPool(new ConnectionPool(5, 5, TimeUnit.MINUTES))
+                .build();
+        return new feign.okhttp.OkHttpClient(okHttpClient);
     }
 
     @Bean("httpExecutor")
@@ -70,6 +79,7 @@ public class CommentClientConfig {
         executor.setMaxPoolSize(20);
         executor.setQueueCapacity(100);
         executor.setThreadNamePrefix("http-scheduler-");
+        executor.setRejectedExecutionHandler(rejectedExecutionHandler);
         executor.setWaitForTasksToCompleteOnShutdown(true); // Ждем завершения активных HTTP-запросов при рестарте пода
         executor.setAwaitTerminationSeconds(15);          // Максимум 15 секунд ожидания перед принудительной остановкой
         executor.initialize();

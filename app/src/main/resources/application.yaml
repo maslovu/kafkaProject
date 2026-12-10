@@ -16,7 +16,7 @@ feign:
 spring:
   kafka:
     listener:
-      type: batch # Обязательно для работы ConsumerRecords вместо ConsumerRecord
+      type: simple
       ack-mode: MANUAL_IMMEDIATE # Коммитим вручную по завершении Future
       concurrency: 3 # Количество потоков-обработчиков пакетов
       error-handler: default-error-handler
@@ -68,12 +68,6 @@ management:
       enabled: true
 
 resilience4j:
-  bulkhead:
-    instances:
-      commentApiBulkhead:
-        max-concurrent-calls: 20
-        max-wait-duration: 10ms
-
   circuitbreaker:
     circuitBreakerAspectOrder: 1
     instances:
